@@ -1,0 +1,11 @@
+import { readFile, writeFile } from 'node:fs/promises';
+import { build } from 'esbuild';
+import { createRequire } from 'node:module';
+import { resolve, dirname } from 'node:path';
+const require = createRequire(import.meta.url);
+const bundle = await build({entryPoints:['src/game.mjs'],bundle:true,format:'iife',minify:true,write:false});
+const license = await readFile(resolve(dirname(require.resolve('three')), '../LICENSE'), 'utf8');
+const model = await readFile('assets/f40.glb');
+const template = await readFile('src/index.template','utf8');
+const html = template.replace('__MODEL__',model.toString('base64')).replace('__BUNDLE__',()=>bundle.outputFiles[0].text.replaceAll('</script','<\\/script'));
+await writeFile('index.html', html.replace('<!doctype html>', '<!doctype html>\n<!-- Three.js license\n'+license+'-->'));
