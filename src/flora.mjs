@@ -37,23 +37,34 @@ function blade(mesh,p,yl,w,shape,angle,tilt,shade,rand){
  let edges=shape.map(([x,y])=>p.clone().addScaledVector(u,x*w).addScaledVector(v,y*yl).addScaledVector(n,-Math.abs(x)*w*.12));
  for(let k=0;k<edges.length;k++){let c=shade.clone().multiplyScalar(.86+rand()*.25);mesh.tri(base,edges[k],edges[(k+1)%edges.length],c)}
 }
-function needles(mesh,from,end,width,droop,colors,rand,lod){
+// A comb of crossed shoots, with open gaps between pinnae. The branches
+// contain silhouette detail rather than large, flat foliage polygons.
+function needleShoot(mesh,from,end,width,colors,rand,detail,larch){
  const side=V(end.z-from.z,0,from.x-end.x).normalize();
- const cuts=lod===0?8:lod===1?5:3;
- let inner=[from],left=[from],right=[from];
- for(let i=1;i<cuts;i++){
-  const t=i/cuts,c=mix(from,end,t);c.y+=Math.sin(t*Math.PI)*width*.36;
-  const w=Math.sin(Math.PI*t)*width*(i%2?.99:.53)*(.87+rand()*.24);
-  const a=c.clone().addScaledVector(side,w),b=c.clone().addScaledVector(side,-w*(.82+rand()*.31));
-  a.y-=width*(droop+.10*rand());b.y-=width*(droop+.17*rand());
-  if(i%2){a.lerp(end,.10);b.lerp(end,.14);}
-  inner.push(c);left.push(a);right.push(b);
- }
- inner.push(end);left.push(end);right.push(end);
+ const cuts=detail===0?6:detail===1?4:detail===2?3:2;
+ const stem=from.clone().lerp(end,.58);stem.y+=width*.20;
+ const stemWidth=width*.19;
+ mesh.tri(from,stem.clone().addScaledVector(side,stemWidth),end,colors[1]);
+ mesh.tri(from,end,stem.clone().addScaledVector(side,-stemWidth),colors[1]);
  for(let i=0;i<cuts;i++){
-  const k=i+1,c=colors[Math.floor(rand()*colors.length)],d=colors[Math.floor(rand()*colors.length)].clone().multiplyScalar(.86);
-  if(i>0){mesh.tri(inner[i],left[i],inner[k],c);mesh.tri(inner[i],inner[k],right[i],d);}
-  if(k<cuts){mesh.tri(left[i],left[k],inner[k],c);mesh.tri(right[i],inner[k],right[k],d);}
+  const t=(i+1)/(cuts+1);
+  const c=mix(from,end,t);
+  const q=mix(from,end,Math.min(1,t+.22));
+  c.y+=Math.sin(t*Math.PI)*width*.20;
+  const leaf=width*Math.pow(Math.sin(t*Math.PI),.79)*(.73+.34*rand());
+  for(const sign of [-1,1]){
+   const tip=mix(c,end,.11+rand()*.16).addScaledVector(side,sign*leaf*(.84+.27*rand()));
+   const upswing=larch?.30:-.12;
+   tip.y+=leaf*(upswing+(rand()-.44)*.81);
+   const elbow=mix(c,tip,.55);elbow.y+=leaf*(.11+rand()*.20);
+   const shade=colors[Math.floor(rand()*colors.length)].clone().multiplyScalar(.85+.20*rand());
+   if(detail>=2)mesh.tri(c,tip,q,shade);
+   else{
+    mesh.tri(c,tip,elbow,shade);
+    mesh.tri(c,elbow,q,shade);
+    if(detail===0)mesh.tri(elbow,tip,q.clone().lerp(tip,.40),shade.clone().multiplyScalar(.89));
+   }
+  }
  }
 }
 export const treeNames=['Klon','Buk','Brzoza','Swierk','Jodla','Modrzew'];
@@ -87,14 +98,21 @@ export function buildTree(id,lod=0,variant=0){
     const end=origin.clone().addScaledVector(dir,length);
     end.y+=([-.038,-.012,-.052][id-3])*(1-i/count)+(rng()-.42)*.036;
     if(lod<2)tube(wood,[origin,elbow,end],[length*.043,length*.025,.001],bark,rng,4);
-    const f=id===4?.36:id===5?.26:.34;
-    needles(leaves,origin.clone().add(V(0,.026,0)),end,length*f,.34,foliage,rng,lod);
-    const sub=lod===0?3:lod===1?1:0;
+    const larch=id===5;
+    const f=id===4?.23:larch?.17:.19;
+    const base=origin.clone().addScaledVector(dir,length*.19);
+    base.y+=.018;
+    needleShoot(leaves,base,end,length*f,foliage,rng,lod===2?3:lod,larch);
+    const sub=lod===0?5:lod===1?3:1;
     for(let k=0;k<sub;k++){
-     const frac=.37+k*.19,t=mix(origin,end,frac),sign=k%2?-1:1,aa=a+sign*(.57+rng()*.28),l=length*(1-frac)*(.69+rng()*.29);
-     const e=t.clone().add(V(Math.cos(aa)*l,-.016-rng()*.023,Math.sin(aa)*l));
-     t.y+=.018;needles(leaves,t,e,l*.30,.32,foliage,rng,lod===0?1:2);
-     if(lod===0&&k===1){const e2=mix(t,e,.57).add(V(Math.cos(aa-.62)*l*.40,.009,Math.sin(aa-.62)*l*.40));needles(leaves,mix(t,e,.29),e2,l*.16,.23,foliage,rng,2);}
+     const frac=.20+(k+1)/(sub+1)*.66, sign=k%2?-1:1;
+     const t=mix(elbow,end,Math.max(0,frac*2-1));
+     if(frac<.50)t.copy(origin).lerp(elbow,frac*2);
+     const aa=a+sign*(.54+rng()*.48);
+     const l=length*(1-frac)*(.58+rng()*.36), branchDrop=id===3?-.20:larch?-.33:.06;
+     const e=t.clone().add(V(Math.cos(aa)*l,l*(branchDrop+(rng()-.5)*.51),Math.sin(aa)*l));
+     t.y+=.012;
+     needleShoot(leaves,t,e,l*(id===4?.30:.26),foliage,rng,lod===2?3:2,larch);
     }
    }
   }
@@ -179,19 +197,29 @@ export function buildGround(id){
  return g.geometry();
 }
 export function buildRock(variation){
- const r=seeded(8033+variation*1151),g=new MeshDraft(),c=[0x74716a,0x797267,0x8a8275,0x918472,0x666762,0x5e625b].map(C);
- const n=8,points=[],stretch=.8+r()*.35,slant=.17+r()*.26;
- for(let j=0;j<4;j++){
-  const ring=[];const level=[-.12,.16,.53,.78][j],sz=[.72,1.04,.77,.44][j];
-  for(let i=0;i<n;i++){const a=i/n*TAU+(j%2)*.24+(r()-.5)*.27, rr=sz*(.78+r()*.28);
-   ring.push(V(Math.cos(a)*rr*stretch+slant*j*.17,level+(r()-.52)*.22,Math.sin(a)*rr*(1.13-variation*.095)));
-  }points.push(ring);
+ const r=seeded(8033+variation*1151),g=new MeshDraft();
+ const strata=[0x696963,0x73706a,0x7d786e,0x797870,0x827d72].map(C);
+ const n=10,points=[],stretch=.81+r()*.34,slant=.14+r()*.24;
+ const profile=[[-.12,.72],[.065,.97],[.25,1.04],[.46,.92],[.65,.72],[.78,.44]];
+ const sides=Array.from({length:n},()=>.83+r()*.29);
+ for(let j=0;j<profile.length;j++){
+  const ring=[],[level,size]=profile[j];
+  for(let i=0;i<n;i++){
+   const a=i/n*TAU+Math.sin(j*.93)*.14+(r()-.5)*.11;
+   const rr=size*sides[i]*(.94+r()*.13);
+   ring.push(V(Math.cos(a)*rr*stretch+slant*j/(profile.length-1)*.92,
+    level+Math.sin(a*2.0+variation)*(.038+.009*j)+(r()-.5)*.093,
+    Math.sin(a)*rr*(1.11-variation*.091)));
+  }
+  points.push(ring);
  }
- for(let j=0;j<3;j++)for(let i=0;i<n;i++){
-  const k=(i+1)%n,a=points[j][i],b=points[j][k],d=points[j+1][i],e=points[j+1][k],s=c[Math.floor(r()*c.length)];
-  if((i+j)%3===1){g.tri(a,d,e,s);g.tri(a,e,b,s.clone().multiplyScalar(.95));}
-  else {g.tri(a,d,b,s);g.tri(b,d,e,s.clone().multiplyScalar(1.05));}
+ for(let j=0;j<points.length-1;j++)for(let i=0;i<n;i++){
+  const k=(i+1)%n,a=points[j][i],b=points[j][k],d=points[j+1][i],e=points[j+1][k];
+  const shade=strata[j].clone().multiplyScalar(.85+r()*.24);
+  if((i+j)%3===1){g.tri(a,d,e,shade);g.tri(a,e,b,shade.clone().multiplyScalar(.94));}
+  else {g.tri(a,d,b,shade);g.tri(b,d,e,shade.clone().multiplyScalar(1.05));}
  }
- const top=points[3];for(let i=1;i<n-1;i++)g.tri(top[0],top[i+1],top[i],c[(i+2)%c.length]);
+ const top=points.at(-1),crown=V(slant*.75,.845,-.04);
+ for(let i=0;i<n;i++)g.tri(crown,top[(i+1)%n],top[i],strata[4].clone().multiplyScalar(.93+r()*.15));
  return g.geometry();
 }

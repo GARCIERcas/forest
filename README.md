@@ -1,8 +1,39 @@
-# Herbstfahrt / Botanical review
-Open index.html in a WebGL 2 browser. Standalone and offline. Rebuild with npm ci && npm run build.
+# Herbstfahrt / Alpine photographic pass
 
-Six tree species: maple, beech, birch, Norway spruce, silver fir and larch. Each species uses two deterministic shapes, three geometry detail levels, bark and foliage as separate instanced meshes. The cut shapes of the maple leaves, tapered exposed branching, serrated spruce boughs and fractured rocks are modeled geometry, not photos. There are nine understory variants (hazel, bramble, young rowan, fern, sedge, heather, fungi, juniper, stump) and four boulder meshes; evergreen saplings, moss and fallen branches round out the existing landscape. Playable route and F40 geometry are unchanged.
+Open `index.html` in a WebGL 2 browser. The game is a single offline file: it
+does not fetch the car, sky, textures, or runtime libraries on launch.
+Use WASD/arrow keys or the on-screen controls; Esc pauses on desktop.
 
-Parallax: world-space perspective separates the roadside, forest and mountain layers. The asphalt uses a small view-dependent height-field march for surface detail. Reflections: screen-space reflected rays are marched against the scene depth with binary refinement; off-screen or occluded detail falls back to the sky tint. In the pause menu, “Отражения” toggles SSR. This is not hardware RTX or full-scene path tracing.
+## What's in this build
 
-Studio sheets render the actual asset geometry offline in Blender Cycles. To rebuild them after npm ci, run node tools/studio.mjs then blender -b -P tools/studio.py. Those are distinct from the in-game captures.
+- Late-autumn photographed sky used both in the background and as a light probe for
+  reflective surfaces. Terrain lighting, distance haze and sun shafts are rendered
+  in real time. See [sky source and CC0 attribution](assets/sky-source.md).
+- World-space materials for damp asphalt, chipped road paint, gravel, forest
+  litter, bark and mossy rocks. Wetness influences both material roughness and road reflections.
+- Six tree species with multiple variants and geometry detail levels, including
+  open needle silhouettes for spruce, fir and larch. The F40 uses layered lacquer,
+  with separate finishes for paint, opaque glass, lenses and metal.
+- The play route, handling and F40 geometry are unchanged.
+
+The pause menu’s “Отражения” switches screen-space road reflections on or off.
+Off-screen detail can be missing from screen-space reflections. There is no
+hardware ray tracing or full-scene path tracing.
+
+## Rebuild and verify
+
+```sh
+npm ci
+npm test
+npm run build
+```
+
+With Python Playwright and its Chromium installed, run
+`python tools/browser-smoke.py index.html` for the offline desktop and touch
+smoke test. Set `FOREST_CHROME` to an existing Chromium-based browser to use it
+instead of the Playwright download. The automated test uses software WebGL to
+catch rendering errors; it does not measure FPS on a real GPU.
+
+Studio sheets render the actual asset geometry offline in Blender Cycles. To rebuild
+them after `npm ci`, run `node tools/studio.mjs` then
+`blender -b -P tools/studio.py`. Those are distinct from in-game captures.

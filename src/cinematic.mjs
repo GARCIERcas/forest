@@ -1,4 +1,44 @@
 import * as T from 'three';
+import {roadWeatherGLSL} from './surfaces.mjs';
+import alpineRadiance from '../assets/autumn-hill-radiance.jpg';
+
+// Both the visible sky and the material reflections use the same local photograph.
+// A direct lat-long sample avoids allocating a second full-resolution sky cubemap.
+export function installAlpineSky(renderer,scene,initialMaterials){
+ const waiting=new Map();let probe=null,loaded=false;
+ const floatTarget=renderer.extensions.has('EXT_color_buffer_float')||renderer.extensions.has('EXT_color_buffer_half_float');
+ const attach=(material,gain=2.05)=>{
+  if(Array.isArray(material)){for(const m of material)attach(m,gain);return}
+  if(!floatTarget||!material?.isMeshStandardMaterial)return;
+  if(!loaded){waiting.set(material,gain);return}
+  if(material.envMap===probe&&material.envMapIntensity===gain)return;
+  material.envMap=probe;material.envMapIntensity=gain;material.needsUpdate=true;
+ };
+ for(const [m,gain] of initialMaterials)attach(m,gain);
+ scene.background=new T.Color(0xa6b8bf);
+ new T.TextureLoader().load(alpineRadiance,texture=>{
+  texture.colorSpace=T.SRGBColorSpace;texture.wrapS=T.RepeatWrapping;
+  const sky=new T.Mesh(new T.BoxGeometry(2,2,2),new T.ShaderMaterial({
+   name:'Photographic sky',uniforms:{panorama:{value:texture}},side:T.BackSide,depthWrite:false,depthTest:false,
+   vertexShader:`varying vec3 ray;void main(){ray=position;vec4 p=projectionMatrix*vec4(mat3(viewMatrix)*position,1.);gl_Position=p.xyww;}`,
+   fragmentShader:`#include <common>
+    varying vec3 ray;uniform sampler2D panorama;
+    void main(){gl_FragColor=vec4(3.35*texture2D(panorama,equirectUv(normalize(ray))).rgb,1.);
+    #include <tonemapping_fragment>
+    #include <colorspace_fragment>
+    }`
+  }));sky.name='Autumn sky';sky.frustumCulled=false;sky.renderOrder=-100;scene.add(sky);
+  if(floatTarget){
+   // Reflections of the sky on rough paint and asphalt need far less resolution
+   // than the directly visible sky. PMREM is generated once, not every frame.
+   const canvas=document.createElement('canvas');canvas.width=512;canvas.height=256;
+   canvas.getContext('2d').drawImage(texture.image,0,0,canvas.width,canvas.height);
+   probe=new T.CanvasTexture(canvas);probe.colorSpace=T.SRGBColorSpace;probe.mapping=T.EquirectangularReflectionMapping;
+  }
+  loaded=true;for(const [m,gain] of waiting)attach(m,gain);waiting.clear();
+ });
+ return {attach};
+}
 
 // Depth-aware aerial perspective and sun scattering use the same shadow map as the surfaces.
 export function makeAtmosphere(renderer, scene, camera, sun) {
@@ -8,7 +48,7 @@ export function makeAtmosphere(renderer, scene, camera, sun) {
  });
  const uniforms={tColor:{value:target.texture},tDepth:{value:target.depthTexture},sunDepth:{value:null},
   eye:{value:new T.Vector3()},iVP:{value:new T.Matrix4()},viewProjection:{value:new T.Matrix4()},sunMatrix:{value:new T.Matrix4()},
-  pixel:{value:new T.Vector2()},sunDir:{value:new T.Vector3(-.69,.32,-.65).normalize()},
+  pixel:{value:new T.Vector2()},sunDir:{value:new T.Vector3(-.704,.249,-.665).normalize()},
   floorY:{value:0},elapsed:{value:0},mood:{value:1},nearZ:{value:camera.near},farZ:{value:camera.far},
   exposure:{value:1.09},steps:{value:11},reflections:{value:1},reflectSteps:{value:15}};
  const screen=new T.Scene(),lens=new T.Camera();
@@ -55,11 +95,11 @@ export function makeAtmosphere(renderer, scene, camera, sun) {
   return accum*.125*(1.-smoothstep(27.,81.,z));
  }
  // Sample an actual reflected ray against the rasterized depth. Missing rays fall back to the material sky tint.
- float highwayX(float s){return 20.*sin(s*.009)+7.*sin(s*.021)+25.*sin(s*.0023);}
+ ${roadWeatherGLSL}
  float highwayY(float s){return 2.1*sin(s*.018)+1.2*sin(s*.037);}
  vec3 traceRoad(vec3 at,vec3 ray,float z,vec3 src){
   float s=-at.z;
-  if(reflections<.5||z>90.||z<2.||abs(at.x-highwayX(s))>5.62||abs(at.y-highwayY(s))>.105)return src;
+  if(reflections<.5||z>90.||z<2.||abs(at.x-forestDrivingLine(at.z))>5.62||abs(at.y-highwayY(s))>.105)return src;
   float slope=.0378*cos(s*.018)+.0444*cos(s*.037);
   vec3 norm=normalize(vec3(0.,1.,slope));
   vec3 reflected=normalize(reflect(ray,norm));
@@ -90,8 +130,8 @@ export function makeAtmosphere(renderer, scene, camera, sun) {
   vec2 edgeV=min(hit,1.-hit);float edge=smoothstep(.017,.13,min(edgeV.x,edgeV.y));
   vec2 sm=vec2(2.2,1.3)*pixel;
   vec3 ref=texture(tColor,hit).rgb*.44+texture(tColor,hit+sm).rgb*.28+texture(tColor,hit-sm).rgb*.28;
-  float damp=.61+.39*smoothstep(-.30,.72,sin(at.x*2.7+sin(at.z*.24)*1.10)+.22*sin(at.z*.59));
-  float amt=clamp((.085+fres*.28)*edge*damp*(1.-smoothstep(42.,90.,z)),0.,.39);
+  float damp=forestWetness(at.xz);
+  float amt=(.035+fres*.34)*edge*mix(.08,1.,damp)*(1.-smoothstep(42.,90.,z));
   return mix(src,ref*vec3(.69,.78,.85),amt);
  }
  vec3 film(vec3 x){return clamp((x*(2.51*x+.03))/(x*(2.43*x+.59)+.14),0.,1.);}
@@ -99,36 +139,36 @@ export function makeAtmosphere(renderer, scene, camera, sun) {
   vec2 uv=texcoord;float d=texture(tDepth,uv).r,z=lin(d);
   vec3 endpoint=unproject(uv,min(d,.999999)),delta=endpoint-eye;
   vec3 dir=normalize(delta);
-  float span=min(103.,length(delta)), stride=span/steps;
+  float span=min(126.,length(delta)), stride=span/steps;
   float align=clamp(dot(dir,sunDir),0.,1.);
-  float phase=.45+1.12*pow(align,4.);
+  float phase=.26+1.23*pow(align,5.);
   vec3 scatter=vec3(0.); float trans=1.;
-  float pattern=fract(dot(mod(gl_FragCoord.xy,4.),vec2(.5,.75)));
+  float pattern=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));
   for(int i=0;i<11;i++){
    if(float(i)>=steps)break;
    vec3 p=eye+dir*(float(i)+.33+pattern*.32)*stride;
    float ground=exp(-max(0.,p.y-floorY-1.10)*.115);
    float low=.79+.17*sin(p.x*.081+p.z*.043+elapsed*.074)+.09*sin(p.z*.12-p.y*.29);
-   float rho=(.0017+ground*.0053)*low;
+   float rho=(.00065+ground*.0035)*low;
    float part=1.-exp(-rho*stride);
    float V=sunlit(p);
-   vec3 mist=vec3(.235,.285,.318)+vec3(.97,.59,.259)*V*phase;
+   vec3 mist=vec3(.21,.25,.29)+vec3(1.02,.76,.49)*V*phase;
    scatter+=trans*part*mist;trans*=1.-part;
   }
   vec3 base=traceRoad(endpoint,dir,z,sampleAA(uv))*(1.-AO(uv,z)*.25);
   vec3 rgb=mix(base,base*trans+scatter,mood);
   float halo=pow(align,39.)*(.018+.046*smoothstep(.93,1.,align));
-  float core=(d>.99999?1.:0.)*pow(align,410.)*.45;
-  rgb+=vec3(1.,.51,.18)*(halo+core)*mood;
+  // The photograph already contains the solar disc.
+  rgb+=vec3(1.,.67,.43)*halo*mood;
   vec3 spill=vec3(0.);
   spill+=max(vec3(0.),texture(tColor,uv+pixel*vec2(3.1,2.2)).rgb-vec3(.91));
   spill+=max(vec3(0.),texture(tColor,uv-pixel*vec2(3.1,2.2)).rgb-vec3(.91));
   rgb+=spill*.032;
   float lum=bright(rgb);
-  rgb=mix(vec3(lum),rgb,.94);
-  rgb*=mix(vec3(.94,.99,1.032),vec3(1.048,.998,.93),smoothstep(.045,.65,lum));
+  rgb=mix(vec3(lum),rgb,.96);
+  rgb*=mix(vec3(.977,.996,1.025),vec3(1.014,1.,.98),smoothstep(.045,.85,lum));
   rgb=film(rgb*exposure);
-  rgb=pow(rgb,vec3(.455));
+  rgb=mix(12.92*rgb,1.055*pow(rgb,vec3(1./2.4))-.055,step(vec3(.0031308),rgb));
   vec2 cent=(uv-.5)*vec2(1.1,.96);
   rgb*=1.-.115*smoothstep(.25,.68,length(cent));
   result=vec4(rgb,1.);

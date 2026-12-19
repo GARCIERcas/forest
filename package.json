@@ -1,1 +1,1 @@
-{"name":"herbstfahrt","private":true,"type":"module","scripts":{"build":"node build.mjs"},"dependencies":{"three":"0.184.0"},"devDependencies":{"esbuild":"0.27.3"}}
+{"name":"herbstfahrt","private":true,"type":"module","scripts":{"build":"node build.mjs","test":"node --test"},"dependencies":{"three":"0.184.0"},"devDependencies":{"esbuild":"0.27.3"}}
